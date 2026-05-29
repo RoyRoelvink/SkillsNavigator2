@@ -1,0 +1,19 @@
+node_modules/
+.npm-cache/
+.next/
+dist/
+coverage/
+.env
+.env.local
+.env.*.local
+*.log
+
+# Database and local runtime
+*.db
+*.sqlite
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

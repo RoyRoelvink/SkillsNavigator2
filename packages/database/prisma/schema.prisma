@@ -1,0 +1,638 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TenantStatus {
+  trial
+  active
+  inactive
+}
+
+enum UserStatus {
+  active
+  inactive
+  invited
+}
+
+enum TenantRole {
+  admin
+  hr
+  manager
+  project_user
+  viewer
+}
+
+enum LoginProvider {
+  password
+  microsoft_entra
+  google
+  saml
+  oidc_custom
+}
+
+enum RecordStatus {
+  active
+  inactive
+  archived
+}
+
+enum EmployeeStatus {
+  active
+  inactive
+  out_of_scope
+}
+
+enum WorkItemType {
+  project
+  assignment
+}
+
+enum WorkItemStatus {
+  draft
+  active
+  completed
+  archived
+}
+
+enum SkillSource {
+  manual
+  import
+  esco
+  ai
+  system
+}
+
+enum SkillStatus {
+  active
+  inactive
+  merged
+}
+
+enum SkillProfileTargetType {
+  job_role
+  department
+  team
+  work_item
+}
+
+enum SkillProfileStatus {
+  draft
+  active
+  archived
+}
+
+enum RequirementType {
+  required
+  desired
+}
+
+enum RequirementSource {
+  manual
+  library
+  ai
+  import
+}
+
+enum AssessmentBasisType {
+  job_role
+  department
+  team
+  work_item
+}
+
+enum AssessmentStatus {
+  draft
+  final
+  archived
+}
+
+enum ImportJobType {
+  employees
+  skills
+  skill_profiles
+}
+
+enum JobStatus {
+  uploaded
+  validated
+  completed
+  failed
+}
+
+model Tenant {
+  id             String          @id @default(uuid())
+  name           String
+  slug           String          @unique
+  status         TenantStatus    @default(trial)
+  country        String          @default("NL")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  tenantUsers    TenantUser[]
+  departments    Department[]
+  teams          Team[]
+  jobRoles       JobRole[]
+  workItems      WorkItem[]
+  employees      Employee[]
+  categories     SkillCategory[]
+  skills         Skill[]
+  skillProfiles  SkillProfile[]
+  assessments    SkillAssessment[]
+  talentReviews  TalentReview[]
+  matchRuns      MatchRun[]
+  imports        ImportJob[]
+  exports        ExportJob[]
+  auditLog       AuditLog[]
+  settings       TenantSetting[]
+
+  @@map("tenants")
+}
+
+model User {
+  id                 String             @id @default(uuid())
+  email              String             @unique
+  displayName        String             @map("display_name")
+  status             UserStatus         @default(active)
+  preferredLocale    String             @default("nl-NL") @map("preferred_locale")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  tenantUsers        TenantUser[]
+  externalIdentities ExternalIdentity[]
+  ownedWorkItems     WorkItem[]         @relation("WorkItemOwnerUser")
+  ownedSkillProfiles SkillProfile[]     @relation("SkillProfileOwner")
+  assessments        SkillAssessment[]  @relation("AssessmentAssessor")
+  talentReviews      TalentReview[]     @relation("TalentReviewReviewer")
+  matchRuns          MatchRun[]         @relation("MatchRunUser")
+  importJobs         ImportJob[]        @relation("ImportCreatedBy")
+  exportJobs         ExportJob[]        @relation("ExportCreatedBy")
+  auditEvents        AuditLog[]         @relation("AuditActor")
+
+  @@map("users")
+}
+
+model TenantUser {
+  id          String     @id @default(uuid())
+  tenantId    String     @map("tenant_id")
+  userId      String     @map("user_id")
+  role        TenantRole
+  status      UserStatus @default(active)
+  lastLoginAt DateTime?  @map("last_login_at")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  tenant      Tenant     @relation(fields: [tenantId], references: [id])
+  user        User       @relation(fields: [userId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@map("tenant_users")
+}
+
+model ExternalIdentity {
+  id               String        @id @default(uuid())
+  userId           String        @map("user_id")
+  provider         LoginProvider
+  providerSubject  String        @map("provider_subject")
+  providerTenantId String?       @map("provider_tenant_id")
+  email            String
+  createdAt        DateTime      @default(now()) @map("created_at")
+  user             User          @relation(fields: [userId], references: [id])
+
+  @@unique([provider, providerSubject])
+  @@index([userId])
+  @@map("external_identities")
+}
+
+model Department {
+  id                String       @id @default(uuid())
+  tenantId          String       @map("tenant_id")
+  name              String
+  description       String?
+  managerEmployeeId String?      @map("manager_employee_id")
+  status            RecordStatus @default(active)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  tenant            Tenant       @relation(fields: [tenantId], references: [id])
+  manager           Employee?    @relation("DepartmentManager", fields: [managerEmployeeId], references: [id])
+  employees         Employee[]   @relation("EmployeeDepartment")
+  teams             Team[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("departments")
+}
+
+model Team {
+  id                String       @id @default(uuid())
+  tenantId          String       @map("tenant_id")
+  departmentId      String?      @map("department_id")
+  name              String
+  description       String?
+  managerEmployeeId String?      @map("manager_employee_id")
+  status            RecordStatus @default(active)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  tenant            Tenant       @relation(fields: [tenantId], references: [id])
+  department        Department?  @relation(fields: [departmentId], references: [id])
+  manager           Employee?    @relation("TeamManager", fields: [managerEmployeeId], references: [id])
+  employees         Employee[]   @relation("EmployeeTeam")
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([departmentId])
+  @@map("teams")
+}
+
+model JobRole {
+  id          String       @id @default(uuid())
+  tenantId    String       @map("tenant_id")
+  name        String
+  description String?
+  status      RecordStatus @default(active)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  employees   Employee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("job_roles")
+}
+
+model WorkItem {
+  id              String         @id @default(uuid())
+  tenantId        String         @map("tenant_id")
+  type            WorkItemType
+  name            String
+  description     String?
+  ownerUserId     String?        @map("owner_user_id")
+  ownerEmployeeId String?        @map("owner_employee_id")
+  status          WorkItemStatus @default(draft)
+  startDate       DateTime?      @map("start_date")
+  endDate         DateTime?      @map("end_date")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  tenant          Tenant         @relation(fields: [tenantId], references: [id])
+  ownerUser       User?          @relation("WorkItemOwnerUser", fields: [ownerUserId], references: [id])
+  ownerEmployee   Employee?      @relation("WorkItemOwnerEmployee", fields: [ownerEmployeeId], references: [id])
+  matchRuns       MatchRun[]
+
+  @@unique([tenantId, type, name])
+  @@index([tenantId])
+  @@map("work_items")
+}
+
+model Employee {
+  id                       String                 @id @default(uuid())
+  tenantId                 String                 @map("tenant_id")
+  employeeNumber           String?                @map("employee_number")
+  externalKey              String?                @map("external_key")
+  displayName              String                 @map("display_name")
+  email                    String?
+  jobRoleId                String?                @map("job_role_id")
+  departmentId             String?                @map("department_id")
+  teamId                   String?                @map("team_id")
+  managerEmployeeId        String?                @map("manager_employee_id")
+  fte                      Decimal?               @db.Decimal(4, 2)
+  weeklyHours              Decimal?               @map("weekly_hours") @db.Decimal(5, 2)
+  status                   EmployeeStatus         @default(active)
+  startDate                DateTime?              @map("start_date")
+  endDate                  DateTime?              @map("end_date")
+  createdAt                DateTime               @default(now()) @map("created_at")
+  updatedAt                DateTime               @updatedAt @map("updated_at")
+  tenant                   Tenant                 @relation(fields: [tenantId], references: [id])
+  jobRole                  JobRole?               @relation(fields: [jobRoleId], references: [id])
+  department               Department?            @relation("EmployeeDepartment", fields: [departmentId], references: [id])
+  team                     Team?                  @relation("EmployeeTeam", fields: [teamId], references: [id])
+  manager                  Employee?              @relation("EmployeeManager", fields: [managerEmployeeId], references: [id])
+  directReports            Employee[]             @relation("EmployeeManager")
+  managedDepartments       Department[]           @relation("DepartmentManager")
+  managedTeams             Team[]                 @relation("TeamManager")
+  ownedWorkItems           WorkItem[]             @relation("WorkItemOwnerEmployee")
+  skillAssessments         SkillAssessment[]
+  talentReviews            TalentReview[]
+  matchResults             MatchResult[]
+
+  @@unique([tenantId, email])
+  @@unique([tenantId, externalKey])
+  @@unique([tenantId, employeeNumber])
+  @@index([tenantId])
+  @@index([jobRoleId])
+  @@index([departmentId])
+  @@index([teamId])
+  @@map("employees")
+}
+
+model SkillCategory {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  name        String
+  description String?
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  skills      Skill[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("skill_categories")
+}
+
+model Skill {
+  id                   String                    @id @default(uuid())
+  tenantId             String                    @map("tenant_id")
+  name                 String
+  normalizedName       String                    @map("normalized_name")
+  description          String?
+  categoryId           String?                   @map("category_id")
+  source               SkillSource               @default(manual)
+  externalSource       String?                   @map("external_source")
+  externalSourceId     String?                   @map("external_source_id")
+  status               SkillStatus               @default(active)
+  createdAt            DateTime                  @default(now()) @map("created_at")
+  updatedAt            DateTime                  @updatedAt @map("updated_at")
+  tenant               Tenant                    @relation(fields: [tenantId], references: [id])
+  category             SkillCategory?            @relation(fields: [categoryId], references: [id])
+  aliases              SkillAlias[]
+  profileRequirements  SkillProfileRequirement[]
+  assessmentScores     SkillAssessmentScore[]
+  mergesAsSource       SkillMerge[]              @relation("SkillMergeSource")
+  mergesAsTarget       SkillMerge[]              @relation("SkillMergeTarget")
+
+  @@unique([tenantId, normalizedName])
+  @@index([tenantId])
+  @@map("skills")
+}
+
+model SkillAlias {
+  id              String   @id @default(uuid())
+  tenantId        String   @map("tenant_id")
+  skillId         String   @map("skill_id")
+  alias           String
+  normalizedAlias String   @map("normalized_alias")
+  createdAt       DateTime @default(now()) @map("created_at")
+  skill           Skill    @relation(fields: [skillId], references: [id])
+
+  @@unique([tenantId, normalizedAlias])
+  @@index([tenantId])
+  @@index([skillId])
+  @@map("skill_aliases")
+}
+
+model SkillMerge {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  sourceSkillId  String   @map("source_skill_id")
+  targetSkillId  String   @map("target_skill_id")
+  mergedByUserId String   @map("merged_by_user_id")
+  mergedAt       DateTime @default(now()) @map("merged_at")
+  reason         String?
+  sourceSkill    Skill    @relation("SkillMergeSource", fields: [sourceSkillId], references: [id])
+  targetSkill    Skill    @relation("SkillMergeTarget", fields: [targetSkillId], references: [id])
+
+  @@index([tenantId])
+  @@map("skill_merges")
+}
+
+model SkillProfile {
+  id           String                    @id @default(uuid())
+  tenantId     String                    @map("tenant_id")
+  targetType   SkillProfileTargetType    @map("target_type")
+  targetId     String                    @map("target_id")
+  name         String
+  description  String?
+  status       SkillProfileStatus        @default(draft)
+  ownerUserId  String?                   @map("owner_user_id")
+  createdAt    DateTime                  @default(now()) @map("created_at")
+  updatedAt    DateTime                  @updatedAt @map("updated_at")
+  activatedAt  DateTime?                 @map("activated_at")
+  tenant       Tenant                    @relation(fields: [tenantId], references: [id])
+  owner        User?                     @relation("SkillProfileOwner", fields: [ownerUserId], references: [id])
+  requirements SkillProfileRequirement[]
+  assessments  SkillAssessment[]
+  matchRuns    MatchRun[]
+
+  @@index([tenantId])
+  @@index([tenantId, targetType, targetId])
+  @@map("skill_profiles")
+}
+
+model SkillProfileRequirement {
+  id             String            @id @default(uuid())
+  tenantId       String            @map("tenant_id")
+  skillProfileId String            @map("skill_profile_id")
+  skillId        String            @map("skill_id")
+  requiredLevel  Int               @default(3) @map("required_level")
+  weight         Decimal           @default(1.0) @db.Decimal(5, 2)
+  requirementType RequirementType  @default(required) @map("requirement_type")
+  description    String?
+  source         RequirementSource @default(manual)
+  sortOrder      Int               @default(0) @map("sort_order")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  skillProfile   SkillProfile      @relation(fields: [skillProfileId], references: [id])
+  skill          Skill             @relation(fields: [skillId], references: [id])
+
+  @@unique([skillProfileId, skillId])
+  @@index([tenantId])
+  @@map("skill_profile_requirements")
+}
+
+model SkillAssessment {
+  id              String                 @id @default(uuid())
+  tenantId        String                 @map("tenant_id")
+  employeeId      String                 @map("employee_id")
+  skillProfileId  String                 @map("skill_profile_id")
+  basisType       AssessmentBasisType    @map("basis_type")
+  basisId         String                 @map("basis_id")
+  assessmentDate  DateTime               @map("assessment_date")
+  status          AssessmentStatus       @default(draft)
+  assessorUserId  String?                @map("assessor_user_id")
+  notes           String?
+  createdAt       DateTime               @default(now()) @map("created_at")
+  updatedAt       DateTime               @updatedAt @map("updated_at")
+  finalizedAt     DateTime?              @map("finalized_at")
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id])
+  employee        Employee               @relation(fields: [employeeId], references: [id])
+  skillProfile    SkillProfile           @relation(fields: [skillProfileId], references: [id])
+  assessor        User?                  @relation("AssessmentAssessor", fields: [assessorUserId], references: [id])
+  scores          SkillAssessmentScore[]
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@index([skillProfileId])
+  @@map("skill_assessments")
+}
+
+model SkillAssessmentScore {
+  id                    String          @id @default(uuid())
+  tenantId              String          @map("tenant_id")
+  skillAssessmentId     String          @map("skill_assessment_id")
+  skillId               String          @map("skill_id")
+  requiredLevelSnapshot Int?            @map("required_level_snapshot")
+  currentLevel          Int?            @map("current_level")
+  growthPotential       Int?            @map("growth_potential")
+  notes                 String?
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
+  skillAssessment       SkillAssessment @relation(fields: [skillAssessmentId], references: [id])
+  skill                 Skill           @relation(fields: [skillId], references: [id])
+
+  @@unique([skillAssessmentId, skillId])
+  @@index([tenantId])
+  @@index([skillId])
+  @@map("skill_assessment_scores")
+}
+
+model TalentReview {
+  id               String           @id @default(uuid())
+  tenantId         String           @map("tenant_id")
+  employeeId       String           @map("employee_id")
+  reviewDate       DateTime         @map("review_date")
+  cycleName        String?          @map("cycle_name")
+  performanceScore Int?             @map("performance_score")
+  potentialScore   Int?             @map("potential_score")
+  notes            String?
+  status           AssessmentStatus @default(draft)
+  reviewerUserId   String?          @map("reviewer_user_id")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  finalizedAt      DateTime?        @map("finalized_at")
+  tenant           Tenant           @relation(fields: [tenantId], references: [id])
+  employee         Employee         @relation(fields: [employeeId], references: [id])
+  reviewer         User?            @relation("TalentReviewReviewer", fields: [reviewerUserId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("talent_reviews")
+}
+
+model MatchRun {
+  id             String        @id @default(uuid())
+  tenantId       String        @map("tenant_id")
+  workItemId     String        @map("work_item_id")
+  skillProfileId String        @map("skill_profile_id")
+  runByUserId    String        @map("run_by_user_id")
+  filtersJson    Json?         @map("filters_json")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  tenant         Tenant        @relation(fields: [tenantId], references: [id])
+  workItem       WorkItem      @relation(fields: [workItemId], references: [id])
+  skillProfile   SkillProfile  @relation(fields: [skillProfileId], references: [id])
+  runBy          User          @relation("MatchRunUser", fields: [runByUserId], references: [id])
+  results        MatchResult[]
+
+  @@index([tenantId])
+  @@index([workItemId])
+  @@map("match_runs")
+}
+
+model MatchResult {
+  id                     String   @id @default(uuid())
+  tenantId               String   @map("tenant_id")
+  matchRunId             String   @map("match_run_id")
+  employeeId             String   @map("employee_id")
+  matchScore             Decimal  @map("match_score") @db.Decimal(5, 2)
+  requiredSkillsTotal    Int      @default(0) @map("required_skills_total")
+  requiredSkillsMet      Int      @default(0) @map("required_skills_met")
+  desiredSkillsTotal     Int      @default(0) @map("desired_skills_total")
+  desiredSkillsMet       Int      @default(0) @map("desired_skills_met")
+  missingRequiredCount   Int      @default(0) @map("missing_required_count")
+  missingDesiredCount    Int      @default(0) @map("missing_desired_count")
+  averageCurrentLevel    Decimal? @map("average_current_level") @db.Decimal(5, 2)
+  averageGrowthPotential Decimal? @map("average_growth_potential") @db.Decimal(5, 2)
+  explanationJson        Json?    @map("explanation_json")
+  createdAt              DateTime @default(now()) @map("created_at")
+  matchRun               MatchRun @relation(fields: [matchRunId], references: [id])
+  employee               Employee @relation(fields: [employeeId], references: [id])
+
+  @@unique([matchRunId, employeeId])
+  @@index([tenantId])
+  @@map("match_results")
+}
+
+model ImportJob {
+  id              String         @id @default(uuid())
+  tenantId        String         @map("tenant_id")
+  type            ImportJobType
+  status          JobStatus      @default(uploaded)
+  fileObjectKey   String?        @map("file_object_key")
+  createdByUserId String         @map("created_by_user_id")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  completedAt     DateTime?      @map("completed_at")
+  summaryJson     Json?          @map("summary_json")
+  tenant          Tenant         @relation(fields: [tenantId], references: [id])
+  createdBy       User           @relation("ImportCreatedBy", fields: [createdByUserId], references: [id])
+  rows            ImportJobRow[]
+
+  @@index([tenantId])
+  @@map("import_jobs")
+}
+
+model ImportJobRow {
+  id           String    @id @default(uuid())
+  tenantId     String    @map("tenant_id")
+  importJobId  String    @map("import_job_id")
+  rowNumber    Int       @map("row_number")
+  status       JobStatus
+  rawDataJson  Json      @map("raw_data_json")
+  errorsJson   Json?     @map("errors_json")
+  warningsJson Json?     @map("warnings_json")
+  importJob    ImportJob @relation(fields: [importJobId], references: [id])
+
+  @@index([tenantId])
+  @@index([importJobId])
+  @@map("import_job_rows")
+}
+
+model ExportJob {
+  id              String    @id @default(uuid())
+  tenantId        String    @map("tenant_id")
+  type            String
+  status          JobStatus @default(uploaded)
+  fileObjectKey   String?   @map("file_object_key")
+  createdByUserId String    @map("created_by_user_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  completedAt     DateTime? @map("completed_at")
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
+  createdBy       User      @relation("ExportCreatedBy", fields: [createdByUserId], references: [id])
+
+  @@index([tenantId])
+  @@map("export_jobs")
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  tenantId      String   @map("tenant_id")
+  actorUserId   String?  @map("actor_user_id")
+  action        String
+  entityType    String   @map("entity_type")
+  entityId      String   @map("entity_id")
+  oldValuesJson Json?    @map("old_values_json")
+  newValuesJson Json?    @map("new_values_json")
+  metadataJson  Json?    @map("metadata_json")
+  createdAt     DateTime @default(now()) @map("created_at")
+  tenant        Tenant   @relation(fields: [tenantId], references: [id])
+  actor         User?    @relation("AuditActor", fields: [actorUserId], references: [id])
+
+  @@index([tenantId])
+  @@index([entityType, entityId])
+  @@map("audit_log")
+}
+
+model TenantSetting {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  key       String
+  valueJson Json     @map("value_json")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@map("tenant_settings")
+}
